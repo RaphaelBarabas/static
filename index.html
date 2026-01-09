@@ -1,0 +1,201 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Clipboard API Demo (Copy & Paste)</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+    }
+    body {
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      margin: 2rem;
+      line-height: 1.5;
+    }
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 1rem;
+      margin-bottom: 1rem;
+    }
+    textarea, input[type="text"] {
+      width: min(800px, 100%);
+      padding: 0.75rem;
+      border: 1px solid #ccc;
+      border-radius: 8px;
+      font-size: 1rem;
+    }
+    button {
+      padding: 0.6rem 1rem;
+      border: none;
+      border-radius: 8px;
+      background: #2563eb;
+      color: white;
+      font-weight: 600;
+      cursor: pointer;
+    }
+    button:disabled {
+      opacity: 0.55;
+      cursor: not-allowed;
+    }
+    .status {
+      padding: 0.5rem 0.75rem;
+      border-left: 4px solid #2563eb;
+      background: #f0f7ff;
+      border-radius: 4px;
+      font-size: 0.95rem;
+    }
+    .small {
+      font-size: 0.9rem;
+      color: #555;
+    }
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 1rem;
+    }
+    code.kbd {
+      background: #eef2ff;
+      border-radius: 4px;
+      padding: 0 0.4rem;
+    }
+  </style>
+</head>
+<body>
+  <h1>Clipboard API Demo</h1>
+  <p class="small">
+    Works best on HTTPS or <code class="kbd">localhost</code>.
+    Clipboard reads usually require a user gesture (e.g., button click).
+  </p>
+
+  <div class="card">
+    <h2>1) Copy Text to Clipboard</h2>
+    <div class="row">
+      <input id="copyInput" type="text" placeholder="Type some text to copy…" />
+      <button id="copyBtn">Copy</button>
+    </div>
+    <p id="copyStatus" class="status" aria-live="polite">Status: idle</p>
+  </div>
+
+  <div class="card" style="margin-top: 1rem;">
+    <h2>2) Paste Text from Clipboard</h2>
+    <div class="row">
+      <button id="pasteBtn">Paste</button>
+      <span class="small">Or press <code class="kbd">Ctrl/Cmd + V</code> anywhere on this page.</span>
+    </div>
+    <textarea id="pasteArea" rows="5" placeholder="Pasted text will appear here…"></textarea>
+    <p id="pasteStatus" class="status" aria-live="polite">Status: idle</p>
+  </div>
+
+  <script>
+    // Utility: feature detection for the modern Clipboard API
+    const hasModernClipboard = Boolean(navigator.clipboard && navigator.clipboard.writeText && navigator.clipboard.readText);
+
+    // Elements
+    const copyInput = document.getElementById('copyInput');
+    const copyBtn = document.getElementById('copyBtn');
+    const copyStatus = document.getElementById('copyStatus');
+
+    const pasteBtn = document.getElementById('pasteBtn');
+    const pasteArea = document.getElementById('pasteArea');
+    const pasteStatus = document.getElementById('pasteStatus');
+
+    // Update UI for availability
+    if (!hasModernClipboard) {
+      pasteBtn.disabled = true; // readText not available in older browsers
+      pasteStatus.textContent = 'Status: Clipboard read is not available in this browser. Try using Ctrl/Cmd+V into the textarea.';
+      copyStatus.textContent = 'Status: Modern clipboard copy unavailable; fallback will be used.';
+    }
+
+    // COPY: Prefer modern API; fallback to execCommand('copy') if needed
+    copyBtn.addEventListener('click', async () => {
+      const text = copyInput.value ?? '';
+      if (!text) {
+        copyStatus.textContent = 'Status: Nothing to copy.';
+        return;
+      }
+
+      if (hasModernClipboard) {
+        try {
+          await navigator.clipboard.writeText(text);
+          copyStatus.textContent = 'Status: Copied using Clipboard API ✅';
+        } catch (err) {
+          console.error(err);
+          copyStatus.textContent = `Status: Clipboard API copy failed (${err?.name || 'error'}). Trying fallback…`;
+          fallbackCopy(text);
+        }
+      } else {
+        fallbackCopy(text);
+      }
+    });
+
+    function fallbackCopy(text) {
+      // Create a hidden textarea, select, and execCommand('copy')
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.top = '-1000px';
+      document.body.appendChild(ta);
+      ta.select();
+
+      try {
+        const ok = document.execCommand('copy');
+        copyStatus.textContent = ok ? 'Status: Copied via legacy fallback ✅' : 'Status: Legacy copy failed.';
+      } catch (err) {
+        console.error(err);
+        copyStatus.textContent = `Status: Legacy copy failed (${err?.name || 'error'}).`;
+      } finally {
+        document.body.removeChild(ta);
+      }
+    }
+
+    // PASTE: Modern API (requires secure context & user gesture)
+    pasteBtn.addEventListener('click', async () => {
+      if (!hasModernClipboard) {
+        pasteStatus.textContent = 'Status: Clipboard readText is not available in this browser.';
+        return;
+      }
+
+      try {
+        const text = await navigator.clipboard.readText();
+        pasteArea.value = text;
+        pasteStatus.textContent = 'Status: Pasted using Clipboard API ✅';
+      } catch (err) {
+        console.error(err);
+        // Common causes: not secure context, blocked permission, or no text on clipboard
+        pasteStatus.textContent = `Status: Clipboard read failed (${err?.name || 'error'}). Ensure HTTPS/localhost and click the button to grant permission.`;
+      }
+    });
+
+    // BONUS: Handle standard paste (Ctrl/Cmd+V) via paste event
+    // This does not require Clipboard API; it uses the DataTransfer from the event.
+    document.addEventListener('paste', (event) => {
+      const pasted = event.clipboardData?.getData('text');
+      if (pasted) {
+        pasteArea.value = pasted;
+        pasteStatus.textContent = 'Status: Pasted via keyboard shortcut/event ✅';
+      }
+    });
+
+    // OPTIONAL: Show current permission state if supported
+    // Permissions API may not be fully supported for "clipboard-read"/"clipboard-write".
+    // We try-catch to avoid breaking in unsupported browsers.
+    (async function showPermissions() {
+      try {
+        if ('permissions' in navigator && navigator.permissions.query) {
+          // Note: Some browsers only support 'clipboard-read' or handle it differently.
+          const readPerm = await navigator.permissions.query({ name: 'clipboard-read' });
+          const writePerm = await navigator.permissions.query({ name: 'clipboard-write' });
+          copyStatus.textContent += ` | Write permission: ${writePerm.state}`;
+          pasteStatus.textContent += ` | Read permission: ${readPerm.state}`;
+        }
+      } catch {
+        // Silently ignore if not supported
+      }
+    })();
+  </script>
+</body>
+</html>
